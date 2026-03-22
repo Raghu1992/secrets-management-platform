@@ -1,0 +1,102 @@
+# =============================================================================
+# Demo app deployment — consumes secrets via BOTH patterns simultaneously:
+#
+#   Method 1 (ESO): app-secrets K8s Secret → env vars (DB_PASSWORD, API_KEY)
+#   Method 2 (CSI): SecretProviderClass → files at /mnt/secrets/
+#
+# This single deployment demonstrates the full secrets management platform.
+# =============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: secrets-demo
+  namespace: secrets-demo
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: secrets-demo
+  template:
+    metadata:
+      labels:
+        app: secrets-demo
+        azure.workload.identity/use: "true"   # Triggers OIDC token injection
+    spec:
+      serviceAccountName: secrets-demo-sa
+
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+
+      containers:
+        - name: app
+          image: ghcr.io/raghu1992/secrets-demo:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8080
+
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+
+          # --- Method 1: ESO-synced K8s Secret as environment variables ---
+          envFrom:
+            - secretRef:
+                name: app-secrets        # Created by ExternalSecret
+
+          env:
+            - name: SECRET_METHOD_ESO
+              value: "env-var-from-k8s-secret"
+
+          # --- Method 2: CSI volume mount — check /mnt/secrets/ ---
+          env:
+            - name: SECRET_METHOD_CSI
+              value: "file-from-csi-volume"
+
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 30
+
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+
+          volumeMounts:
+            # --- Method 2: CSI mount — Key Vault secrets as files ---
+            - name: secrets-store-vol
+              mountPath: /mnt/secrets
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+
+      volumes:
+        # CSI volume — wired to SecretProviderClass
+        - name: secrets-store-vol
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: azure-kv-secrets
+
+        - name: tmp
+          emptyDir: {}

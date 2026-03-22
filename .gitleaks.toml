@@ -1,0 +1,25 @@
+title = "Secrets Management Platform — Gitleaks Config"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id          = "azure-keyvault-secret"
+description = "Azure Key Vault secret value"
+regex       = '''(?i)(keyvault[_-]?secret|kv[_-]?secret)\s*[=:]\s*['\"]?[A-Za-z0-9+/=]{20,}'''
+severity    = "CRITICAL"
+tags        = ["azure", "keyvault"]
+
+[[rules]]
+id          = "azure-client-secret"
+description = "Azure AD client secret"
+regex       = '''(?i)(client[_-]?secret)\s*[=:]\s*['\"]?[A-Za-z0-9~_.-]{32,}'''
+severity    = "CRITICAL"
+tags        = ["azure", "aad"]
+
+[allowlist]
+description = "Allowlist for docs and examples"
+regexes = [
+  '''PLACEHOLDER|YOUR_|CHANGEME|<your_|example_|\$\{|var\.|module\.|local\.''',
+]
+paths = ["docs/", "README.md", "*.example"]
